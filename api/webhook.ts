@@ -1,7 +1,11 @@
 import { verify } from "@octokit/webhooks-methods";
 import { WebhookPayloadSchema, type PRMetadata } from "../src/lib/types/webhook.js";
-import { ALLOWED_EVENT_TYPES, ALLOWED_ACTIONS } from "../src/lib/config/constants.js";
+import { ALLOWED_EVENT_TYPES, ALLOWED_ACTIONS, DIFF_TOKEN_BUDGET } from "../src/lib/config/constants.js";
 import { createInstallationClient } from "../src/lib/github/auth.js";
+import { fetchPRDiff } from "../src/lib/github/diff.js";
+import { parseDiff } from "../src/lib/diff/parser.js";
+import { shouldIncludeFile, detectBinaryFile } from "../src/lib/diff/filter.js";
+import { truncateDiffToBudget, estimateTokens } from "../src/lib/diff/tokenizer.js";
 
 // 300 seconds = 5 minutes. Background review must complete within this window.
 // Gemini API + GitHub API calls should finish in 30-120 seconds for typical PRs.
@@ -50,15 +54,60 @@ function stripSecrets(message: string): string {
  */
 async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
   try {
-    // Per D-04: auth happens inside background task
-    const octokit = await createInstallationClient(metadata.installationId);
-
-    // TODO: Phase 2-4 will add diff processing, AI review, and comment posting here.
-    // For now, the background task authenticates and logs success.
-    console.log(
-      `Background processing complete for PR #${metadata.prNumber} in ${metadata.owner}/${metadata.repo}`,
-      { headSha: metadata.headSha }
+    // Per D-01: Fetch PR diff via GitHub REST API with diff media type
+    const rawDiff = await fetchPRDiff(
+      metadata.installationId,
+      metadata.owner,
+      metadata.repo,
+      metadata.prNumber
     );
+
+    // Parse diff into structured file objects
+    const parsedFiles = parseDiff(rawDiff);
+
+    // Filter files: exclude non-source files, detect binaries
+    const includedFiles: string[] = [];
+    const excludedFiles: string[] = [];
+    const binaryFiles: string[] = [];
+
+    for (const file of parsedFiles) {
+      const filePath = file.to || file.from;
+      const isIncluded = shouldIncludeFile(filePath);
+      const isBinary = detectBinaryFile(filePath, "");
+
+      if (!isIncluded) {
+        excludedFiles.push(filePath);
+        continue;
+      }
+
+      if (isBinary) {
+        binaryFiles.push(filePath);
+        continue;
+      }
+
+      includedFiles.push(filePath);
+    }
+
+    // Truncate to token budget
+    const filteredFiles = parsedFiles.filter(
+      (f) => includedFiles.includes(f.to || f.from)
+    );
+    const filteredDiff = truncateDiffToBudget(filteredFiles, DIFF_TOKEN_BUDGET);
+
+    // Log results
+    console.log(
+      `Diff processing complete for PR #${metadata.prNumber} in ${metadata.owner}/${metadata.repo}`,
+      {
+        includedFiles: includedFiles.length,
+        excludedFiles: excludedFiles.length,
+        binaryFiles: binaryFiles.length,
+        withinBudget: estimateTokens(filteredDiff) <= DIFF_TOKEN_BUDGET,
+        totalTokens: estimateTokens(filteredDiff),
+      }
+    );
+
+    // TODO: Phase 3-4 will add AI review and comment posting here.
+    // For now, the background task processes diff and logs success.
   } catch (error) {
     // Per ERR-01: catch all errors in background task
     // Per ERR-03: construct error message with details
@@ -87,6 +136,7 @@ async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
   }
   // Per D-01 / WH-05: never throws — background task always returns
 }
+export { processWebhookBackground };
 
 export async function POST(request: Request): Promise<Response> {
   try {
