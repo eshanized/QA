@@ -96,27 +96,27 @@ Which phases cover which requirements. Updated during roadmap creation.
 | WH-03 | Phase 1 | Pending |
 | WH-04 | Phase 1 | Pending |
 | WH-05 | Phase 1 | Pending |
-| DIFF-01 | Phase 1 | Pending |
-| DIFF-02 | Phase 1 | Pending |
-| DIFF-03 | Phase 1 | Pending |
-| DIFF-04 | Phase 1 | Pending |
-| AI-01 | Phase 2 | Pending |
-| AI-02 | Phase 2 | Pending |
-| AI-03 | Phase 2 | Pending |
-| AI-04 | Phase 2 | Pending |
-| AI-05 | Phase 2 | Pending |
-| AI-06 | Phase 2 | Pending |
-| REV-01 | Phase 2 | Pending |
-| REV-02 | Phase 2 | Pending |
-| REV-03 | Phase 2 | Pending |
-| REV-04 | Phase 2 | Pending |
-| REV-05 | Phase 2 | Pending |
 | ERR-01 | Phase 1 | Pending |
 | ERR-02 | Phase 1 | Pending |
 | ERR-03 | Phase 1 | Pending |
 | ERR-04 | Phase 1 | Pending |
-| PERS-01 | Phase 2 | Pending |
-| PERS-02 | Phase 2 | Pending |
+| DIFF-01 | Phase 2 | Pending |
+| DIFF-02 | Phase 2 | Pending |
+| DIFF-03 | Phase 2 | Pending |
+| DIFF-04 | Phase 2 | Pending |
+| AI-01 | Phase 3 | Pending |
+| AI-02 | Phase 3 | Pending |
+| AI-03 | Phase 3 | Pending |
+| AI-04 | Phase 3 | Pending |
+| AI-05 | Phase 3 | Pending |
+| AI-06 | Phase 3 | Pending |
+| PERS-01 | Phase 3 | Pending |
+| PERS-02 | Phase 3 | Pending |
+| REV-01 | Phase 4 | Pending |
+| REV-02 | Phase 4 | Pending |
+| REV-03 | Phase 4 | Pending |
+| REV-04 | Phase 4 | Pending |
+| REV-05 | Phase 4 | Pending |
 
 **Coverage:**
 - v1 requirements: 26 total
@@ -125,4 +125,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-08-04*
-*Last updated: 2026-08-04 after initial definition*
+*Last updated: 2026-08-04 after roadmap creation*

@@ -23,7 +23,11 @@ The M31A QA Bot delivers an adversarial QA code review system in 4 phases. It st
   3. Bot processes only pull_request events with action=opened and ignores all other events
   4. Bot authenticates as a GitHub App installation and can access the eshanized/M31A repository
   5. Every internal error is caught and results in a PR comment explaining the failure, while still returning 2xx to prevent redelivery loops
-**Plans**: TBD
+**Plans:** 2 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Project scaffold + webhook handler with HMAC verification and event filtering
+- [ ] 01-02-PLAN.md — GitHub App auth, error handling with PR comments, and Vercel timeout config
 
 ### Phase 2: Diff Processing
 **Goal**: Raw PR diffs are transformed into clean, token-budgeted source code ready for AI analysis
@@ -66,7 +70,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Webhook Foundation | 0/TBD | Not started | - |
+| 1. Webhook Foundation | 0/2 | Planning complete | - |
 | 2. Diff Processing | 0/TBD | Not started | - |
 | 3. AI Review Engine | 0/TBD | Not started | - |
 | 4. Review Posting | 0/TBD | Not started | - |
