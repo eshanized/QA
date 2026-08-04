@@ -91,7 +91,9 @@ describe('truncateDiffToBudget', () => {
   });
 
   it('truncates single oversized file with partial content and note', () => {
-    const oversizedFile = createMockFile('src/oversized.ts', 500, 'z'.repeat(60000));
+    // Create content that exceeds 50K token budget (200K chars)
+    // 500 additions * 1000 chars each = 500K chars = 125K tokens > 50K budget
+    const oversizedFile = createMockFile('src/oversized.ts', 500, 'z'.repeat(200000));
     
     const result = truncateDiffToBudget([oversizedFile]);
     
