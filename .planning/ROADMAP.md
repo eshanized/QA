@@ -7,7 +7,7 @@ The M31A QA Bot delivers an adversarial QA code review system in 4 phases. It st
 ## Phases
 
 - [ ] **Phase 1: Webhook Foundation** - Receive GitHub PR webhooks, verify HMAC authenticity, authenticate as GitHub App, establish error handling framework
-- [ ] **Phase 2: Diff Processing** - Fetch PR diffs, filter non-source files, handle binaries, enforce token budget
+- [x] **Phase 2: Diff Processing** - Fetch PR diffs, filter non-source files, handle binaries, enforce token budget (completed 2026-08-04)
 - [ ] **Phase 3: AI Review Engine** - Gemini adversarial QA analysis, structured output, line validation, persona enforcement
 - [ ] **Phase 4: Review Posting** - Inline comment placement, approve/request changes, 422 fallback, zero silent feedback drops
 
@@ -38,11 +38,11 @@ Plans:
   2. Bot filters out non-source files (lockfiles, images, markdown, minified JS, generated assets)
   3. Bot handles binary file content without crashing
   4. Bot truncates diffs that exceed the token budget after filtering
-**Plans:** 2 plans
+**Plans:** 2/2 plans complete
 
 Plans:
-- [ ] 02-01-PLAN.md — Core diff processing pipeline: types, parser, filter, tokenizer with TDD
-- [ ] 02-02-PLAN.md — GitHub diff fetcher + webhook handler integration
+- [x] 02-01-PLAN.md — Core diff processing pipeline: types, parser, filter, tokenizer with TDD
+- [x] 02-02-PLAN.md — GitHub diff fetcher + webhook handler integration
 
 ### Phase 3: AI Review Engine
 **Goal**: Filtered diffs produce structured, high-confidence QA findings with accurate line references
@@ -75,6 +75,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Webhook Foundation | 0/2 | Planning complete | - |
-| 2. Diff Processing | 0/2 | Planning complete | - |
+| 2. Diff Processing | 2/2 | Complete   | 2026-08-04 |
 | 3. AI Review Engine | 0/TBD | Not started | - |
 | 4. Review Posting | 0/TBD | Not started | - |
