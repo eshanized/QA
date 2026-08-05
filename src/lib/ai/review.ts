@@ -35,9 +35,16 @@ export async function fetchSourceCodeForFiles(
         const content = Buffer.from(data.content, "base64").toString("utf-8");
         map.set(file, content);
       }
-    } catch (error) {
-      // Graceful degradation: log warning, set empty source, continue
-      console.warn(`Could not fetch source for ${file}:`, error);
+    } catch (error: any) {
+      // Graceful degradation per ERR-04: handle 404 (not found) and 403 (rate limit)
+      const status = error?.status || error?.response?.status;
+      if (status === 404) {
+        console.warn(`Source not found for ${file} (404) — verification skipped`);
+      } else if (status === 403) {
+        console.warn(`Rate limited fetching ${file} (403) — verification skipped`);
+      } else {
+        console.warn(`Could not fetch source for ${file}:`, error);
+      }
       map.set(file, "");
     }
   }
@@ -110,13 +117,11 @@ export async function runAIReview(
   );
 
   // D-06, D-07, D-08: Local validation as safety net
+  // When source code is empty (fetch failed), keep findings that match the diff quote
   const finalFindings: Finding[] = [];
   for (const f of verifiedFindings) {
-    const validation = validateFinding(
-      f,
-      validLinesMap,
-      sourceCodeMap.get(f.file) || ""
-    );
+    const sourceCode = sourceCodeMap.get(f.file) || "";
+    const validation = validateFinding(f, validLinesMap, sourceCode);
     if (validation.valid) {
       finalFindings.push(f);
     } else {

@@ -143,7 +143,7 @@ async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
         owner: metadata.owner,
         repo: metadata.repo,
         issue_number: metadata.prNumber,
-        body: `**M31A QA Bot Error**\n\n\`\`\`\n${strippedMessage}\n\`\`\`\n\nThe review could not be completed. Please check the bot logs or re-open the PR to retry.`,
+        body: `**M31A QA Bot Error (AI Review)**\n\n\`\`\`\n${strippedMessage}\n\`\`\`\n\nThe AI review could not be completed. Please check the bot logs or re-open the PR to retry.`,
       });
     } catch (commentError) {
       // If we can't even post the error comment, log it — nothing more we can do
