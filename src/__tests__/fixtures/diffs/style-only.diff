@@ -1,0 +1,17 @@
+diff --git a/src/utils/format.ts b/src/utils/format.ts
+index aaa1111..bbb2222 100644
+--- a/src/utils/format.ts
++++ b/src/utils/format.ts
+@@ -5,10 +5,10 @@
+  * Formats a number as currency
+  */
+ export function formatCurrency(amount: number): string {
+-  return `$${amount.toFixed(2)}`;
++  return `$${ amount.toFixed(2) }`;
+ }
+ 
+ export function formatPercent(value: number): string {
+-  return `${(value * 100).toFixed(1)}%`;
++  return `${ (value * 100).toFixed(1) }%`;
+ }
+ 

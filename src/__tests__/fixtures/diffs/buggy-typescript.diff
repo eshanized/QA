@@ -1,0 +1,25 @@
+diff --git a/src/lib/auth.ts b/src/lib/auth.ts
+index 1234567..abcdef0 100644
+--- a/src/lib/auth.ts
++++ b/src/lib/auth.ts
+@@ -10,12 +10,15 @@ export function validateToken(token: string): boolean {
+   const parts = token.split(".");
+   if (parts.length !== 3) return false;
+ 
+-  const payload = JSON.parse(Buffer.from(parts[1], "base64").toString());
+-  if (payload.exp < Date.now() / 1000) {
++  const payload = JSON.parse(Buffer.from(parts[1], "base64").toString());
++  if (payload.exp < Date.now()) {
+     return false;
+   }
+ 
+   return true;
+ }
+ 
+-export function isAdmin(userId: string): boolean {
+-  return userId === "admin";
++export function isAdmin(userId: string, roles: string[]): boolean {
++  if (roles.includes("admin")) return true;
++  if (roles.includes("superadmin")) return true;
++  return userId === "admin";
+ }
