@@ -54,7 +54,12 @@ Plans:
   3. Bot maps line numbers to the correct file and line in the new version of the code
   4. Bot filters out uncertain findings, only surfacing high-confidence issues
   5. Bot never produces style, formatting, or documentation feedback
-**Plans**: TBD
+**Plans:** 3/3 plans complete
+
+Plans:
+- [x] 03-01-PLAN.md — Gemini client, adversarial QA prompt, structured output with Zod
+- [x] 03-02-PLAN.md — Two-pass verification, line validation, confidence filtering
+- [x] 03-03-PLAN.md — Webhook integration, timeout handling, error comments
 
 ### Phase 4: Review Posting
 **Goal**: QA findings are posted on the PR as actionable inline comments, with a fallback that never loses feedback
@@ -65,7 +70,11 @@ Plans:
   2. Bot approves PRs with zero issues and requests changes on PRs with findings
   3. Bot falls back to a consolidated summary comment when inline comments fail (GitHub 422)
   4. Every finding is surfaced either inline or as a summary — no feedback is silently dropped
-**Plans**: TBD
+**Plans:** 2 plans
+
+Plans:
+- [ ] 04-01-PLAN.md — End-to-end review posting: formatter, poster, webhook integration
+- [ ] 04-02-PLAN.md — 422 fallback with summary table, comprehensive test coverage
 
 ## Progress
 
@@ -77,4 +86,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | 1. Webhook Foundation | 0/2 | Planning complete | - |
 | 2. Diff Processing | 2/2 | Complete   | 2026-08-04 |
 | 3. AI Review Engine | 3/3 | Complete   | 2026-08-05 |
-| 4. Review Posting | 0/TBD | Not started | - |
+| 4. Review Posting | 0/2 | Not started | - |
