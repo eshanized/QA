@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { formatCommentBody, buildSummaryBody, postReview } from "../lib/review/poster.js";
+import { buildSummaryTable } from "../lib/review/summary.js";
 import type { Finding, ReviewEngineOutput } from "../lib/ai/types.js";
 
 // Mock @octokit/rest
 const mockCreateReview = vi.fn();
+const mockCreateComment = vi.fn();
 const mockOctokit = {
   rest: {
     pulls: {
       createReview: mockCreateReview,
+    },
+    issues: {
+      createComment: mockCreateComment,
     },
   },
 };
@@ -299,5 +304,270 @@ describe("postReview", () => {
     expect(mockCreateReview).toHaveBeenCalledTimes(1);
     const call = mockCreateReview.mock.calls[0][0];
     expect(call.comments).toHaveLength(2);
+  });
+});
+
+// ── buildSummaryTable tests (D-08 format) ──
+
+describe("buildSummaryTable", () => {
+  it("returns empty string for empty findings", () => {
+    expect(buildSummaryTable([])).toBe("");
+  });
+
+  it("returns table with header and one data row for single P0 finding", () => {
+    const finding: Finding = {
+      file: "auth.ts",
+      line: 15,
+      severity: "P0",
+      comment: "Token not refreshed",
+      quote: "await token.refresh()",
+      confidence: 0.95,
+      suggestion: "Add try/catch",
+    };
+
+    const table = buildSummaryTable([finding]);
+    expect(table).toContain("| Severity | File | Line | Issue | Suggestion |");
+    expect(table).toContain("|----------|------|------|-------|------------|");
+    expect(table).toContain("| 🔴 P0 | auth.ts | 15 | Token not refreshed | Add try/catch |");
+  });
+
+  it("returns table with header and three data rows for P0, P1, P2 findings", () => {
+    const findings: Finding[] = [
+      {
+        file: "auth.ts",
+        line: 15,
+        severity: "P0",
+        comment: "Token not refreshed",
+        quote: "await token.refresh()",
+        confidence: 0.95,
+        suggestion: "Add try/catch",
+      },
+      {
+        file: "parser.ts",
+        line: 42,
+        severity: "P1",
+        comment: "Off-by-one error",
+        quote: "for (let i = 0; i <= arr.length; i++)",
+        confidence: 0.9,
+        suggestion: "Change to i < arr.length",
+      },
+      {
+        file: "review.ts",
+        line: 88,
+        severity: "P2",
+        comment: "Missing error handling",
+        quote: "const result = await api.call()",
+        confidence: 0.8,
+      },
+    ];
+
+    const table = buildSummaryTable(findings);
+    expect(table).toContain("| 🔴 P0 | auth.ts | 15 | Token not refreshed | Add try/catch |");
+    expect(table).toContain("| 🟠 P1 | parser.ts | 42 | Off-by-one error | Change to i < arr.length |");
+    expect(table).toContain("| 🟡 P2 | review.ts | 88 | Missing error handling | — |");
+  });
+
+  it("shows — for missing suggestion (D-08)", () => {
+    const finding: Finding = {
+      file: "auth.ts",
+      line: 15,
+      severity: "P0",
+      comment: "Token not refreshed",
+      quote: "await token.refresh()",
+      confidence: 0.95,
+    };
+
+    const table = buildSummaryTable([finding]);
+    expect(table).toContain("| — |");
+  });
+});
+
+// ── postReview 422 fallback tests (REV-04, REV-05) ──
+
+describe("postReview 422 fallback", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("calls issues.createComment with summary table on 422 error (REV-04, D-07, D-10)", async () => {
+    const findings: Finding[] = [
+      {
+        file: "auth.ts",
+        line: 15,
+        severity: "P0",
+        comment: "Token not refreshed",
+        quote: "await token.refresh()",
+        confidence: 0.95,
+        suggestion: "Add try/catch",
+      },
+    ];
+
+    const output: ReviewEngineOutput = {
+      findings,
+      summary: "Found issues",
+      verdict: "REQUEST_CHANGES",
+      truncated: false,
+    };
+
+    const error422 = Object.assign(new Error("Validation Failed"), {
+      status: 422,
+    });
+    mockCreateReview.mockRejectedValue(error422);
+    mockCreateComment.mockResolvedValue({ status: 201 });
+
+    await postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output);
+
+    expect(mockCreateComment).toHaveBeenCalledTimes(1);
+    const commentCall = mockCreateComment.mock.calls[0][0];
+    expect(commentCall.owner).toBe("owner");
+    expect(commentCall.repo).toBe("repo");
+    expect(commentCall.issue_number).toBe(1);
+    expect(commentCall.body).toContain("**M31A QA Bot — Consolidated Review**");
+    expect(commentCall.body).toContain("🔴 P0");
+    expect(commentCall.body).toContain("auth.ts");
+    expect(commentCall.body).toContain("Token not refreshed");
+  });
+
+  it("does NOT retry pulls.createReview after 422 (D-10: immediate abort)", async () => {
+    const findings: Finding[] = [
+      {
+        file: "auth.ts",
+        line: 15,
+        severity: "P0",
+        comment: "Token not refreshed",
+        quote: "await token.refresh()",
+        confidence: 0.95,
+      },
+    ];
+
+    const output: ReviewEngineOutput = {
+      findings,
+      summary: "Found issues",
+      verdict: "REQUEST_CHANGES",
+      truncated: false,
+    };
+
+    const error422 = Object.assign(new Error("Validation Failed"), {
+      status: 422,
+    });
+    mockCreateReview.mockRejectedValue(error422);
+    mockCreateComment.mockResolvedValue({ status: 201 });
+
+    await postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output);
+
+    expect(mockCreateReview).toHaveBeenCalledTimes(1);
+    expect(mockCreateComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-throws non-422 errors (not swallowed)", async () => {
+    const findings: Finding[] = [
+      {
+        file: "auth.ts",
+        line: 15,
+        severity: "P0",
+        comment: "Token not refreshed",
+        quote: "await token.refresh()",
+        confidence: 0.95,
+      },
+    ];
+
+    const output: ReviewEngineOutput = {
+      findings,
+      summary: "Found issues",
+      verdict: "REQUEST_CHANGES",
+      truncated: false,
+    };
+
+    const error500 = Object.assign(new Error("Internal Server Error"), {
+      status: 500,
+    });
+    mockCreateReview.mockRejectedValue(error500);
+
+    await expect(
+      postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output)
+    ).rejects.toThrow("Internal Server Error");
+
+    expect(mockCreateComment).not.toHaveBeenCalled();
+  });
+
+  it("surfaces ALL findings in summary table on 422 (REV-05)", async () => {
+    const findings: Finding[] = [
+      {
+        file: "auth.ts",
+        line: 15,
+        severity: "P0",
+        comment: "Token not refreshed",
+        quote: "await token.refresh()",
+        confidence: 0.95,
+      },
+      {
+        file: "parser.ts",
+        line: 42,
+        severity: "P1",
+        comment: "Off-by-one",
+        quote: "for (let i = 0; i <= arr.length; i++)",
+        confidence: 0.9,
+      },
+      {
+        file: "review.ts",
+        line: 88,
+        severity: "P2",
+        comment: "Missing error handling",
+        quote: "const result = await api.call()",
+        confidence: 0.8,
+      },
+    ];
+
+    const output: ReviewEngineOutput = {
+      findings,
+      summary: "Found issues",
+      verdict: "REQUEST_CHANGES",
+      truncated: false,
+    };
+
+    const error422 = Object.assign(new Error("Validation Failed"), {
+      status: 422,
+    });
+    mockCreateReview.mockRejectedValue(error422);
+    mockCreateComment.mockResolvedValue({ status: 201 });
+
+    await postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output);
+
+    const commentBody = mockCreateComment.mock.calls[0][0].body;
+    expect(commentBody).toContain("🔴 P0");
+    expect(commentBody).toContain("🟠 P1");
+    expect(commentBody).toContain("🟡 P2");
+    expect(commentBody).toContain("auth.ts");
+    expect(commentBody).toContain("parser.ts");
+    expect(commentBody).toContain("review.ts");
+  });
+
+  it("includes M31A QA Bot — Consolidated Review header in summary comment", async () => {
+    const output: ReviewEngineOutput = {
+      findings: [
+        {
+          file: "auth.ts",
+          line: 15,
+          severity: "P0",
+          comment: "Token not refreshed",
+          quote: "await token.refresh()",
+          confidence: 0.95,
+        },
+      ],
+      summary: "Found issues",
+      verdict: "REQUEST_CHANGES",
+      truncated: false,
+    };
+
+    const error422 = Object.assign(new Error("Validation Failed"), {
+      status: 422,
+    });
+    mockCreateReview.mockRejectedValue(error422);
+    mockCreateComment.mockResolvedValue({ status: 201 });
+
+    await postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output);
+
+    const commentBody = mockCreateComment.mock.calls[0][0].body;
+    expect(commentBody).toContain("**M31A QA Bot — Consolidated Review**");
   });
 });
