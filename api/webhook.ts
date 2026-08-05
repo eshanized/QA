@@ -7,6 +7,7 @@ import { parseDiff } from "../src/lib/diff/parser.js";
 import { shouldIncludeFile, detectBinaryFile } from "../src/lib/diff/filter.js";
 import { truncateDiffToBudget, estimateTokens } from "../src/lib/diff/tokenizer.js";
 import { runAIReview } from "../src/lib/ai/review.js";
+import { postReview } from "../src/lib/review/poster.js";
 
 // 300 seconds = 5 minutes. Background review must complete within this window.
 // Gemini API + GitHub API calls should finish in 30-120 seconds for typical PRs.
@@ -122,8 +123,20 @@ async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
       `AI review complete for PR #${metadata.prNumber}: ${reviewResult.verdict} (${reviewResult.findings.length} findings)`
     );
 
-    // TODO: Phase 4 will post the review result as PR comments/reviews.
-    // For now, log the result. reviewResult is available for Phase 4 integration.
+    // Phase 4: Post review as GitHub review with inline comments
+    const reviewOctokit = await createInstallationClient(metadata.installationId);
+    await postReview(
+      reviewOctokit,
+      metadata.owner,
+      metadata.repo,
+      metadata.prNumber,
+      metadata.headSha,
+      reviewResult
+    );
+
+    console.log(
+      `Review posted for PR #${metadata.prNumber}: ${reviewResult.verdict}`
+    );
   } catch (error) {
     // Per ERR-01: catch all errors in background task
     // Per ERR-03: construct error message with details
