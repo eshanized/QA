@@ -24,12 +24,12 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### AI Review Engine
 
-- [ ] **AI-01**: Bot sends filtered diff to Gemini 1.5 Pro with adversarial QA system prompt
-- [ ] **AI-02**: System prompt instructs Claude to find only logic bugs, race conditions, edge cases, missing error handling, and security vulnerabilities
-- [ ] **AI-03**: System prompt explicitly prohibits style, formatting, and documentation feedback
-- [ ] **AI-04**: Bot receives structured JSON output matching schema: {comments: [{file, line, severity, comment}]}
-- [ ] **AI-05**: Bot maps line numbers to the new version of the file (not raw diff position)
-- [ ] **AI-06**: Bot filters findings to only report high-confidence issues; skips uncertain findings
+- [x] **AI-01**: Bot sends filtered diff to Gemini 1.5 Pro with adversarial QA system prompt
+- [x] **AI-02**: System prompt instructs Claude to find only logic bugs, race conditions, edge cases, missing error handling, and security vulnerabilities
+- [x] **AI-03**: System prompt explicitly prohibits style, formatting, and documentation feedback
+- [x] **AI-04**: Bot receives structured JSON output matching schema: {comments: [{file, line, severity, comment}]}
+- [x] **AI-05**: Bot maps line numbers to the new version of the file (not raw diff position)
+- [x] **AI-06**: Bot filters findings to only report high-confidence issues; skips uncertain findings
 
 ### Review Posting
 
@@ -41,15 +41,15 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Error Handling
 
-- [ ] **ERR-01**: Every step wrapped in try/catch; on failure, bot posts PR comment explaining the error
-- [ ] **ERR-02**: Bot returns 2xx status to GitHub even on failure (prevent redelivery loops)
-- [ ] **ERR-03**: Bot includes error message in PR comment so developer knows what happened
-- [ ] **ERR-04**: Bot handles Vercel serverless timeout constraints (review completes before response)
+- [x] **ERR-01**: Every step wrapped in try/catch; on failure, bot posts PR comment explaining the error
+- [x] **ERR-02**: Bot returns 2xx status to GitHub even on failure (prevent redelivery loops)
+- [x] **ERR-03**: Bot includes error message in PR comment so developer knows what happened
+- [x] **ERR-04**: Bot handles Vercel serverless timeout constraints (review completes before response)
 
 ### Persona
 
-- [ ] **PERS-01**: Bot acts as adversarial Senior QA Engineer — only tries to break the code
-- [ ] **PERS-02**: Bot focuses exclusively on logical bugs, not code elegance or style
+- [x] **PERS-01**: Bot acts as adversarial Senior QA Engineer — only tries to break the code
+- [x] **PERS-02**: Bot focuses exclusively on logical bugs, not code elegance or style
 
 ## v2 Requirements
 
@@ -96,22 +96,22 @@ Which phases cover which requirements. Updated during roadmap creation.
 | WH-03 | Phase 1 | Pending |
 | WH-04 | Phase 1 | Pending |
 | WH-05 | Phase 1 | Pending |
-| ERR-01 | Phase 1 | Pending |
-| ERR-02 | Phase 1 | Pending |
-| ERR-03 | Phase 1 | Pending |
-| ERR-04 | Phase 1 | Pending |
+| ERR-01 | Phase 1 | Complete |
+| ERR-02 | Phase 1 | Complete |
+| ERR-03 | Phase 1 | Complete |
+| ERR-04 | Phase 1 | Complete |
 | DIFF-01 | Phase 2 | Pending |
 | DIFF-02 | Phase 2 | Pending |
 | DIFF-03 | Phase 2 | Pending |
 | DIFF-04 | Phase 2 | Pending |
-| AI-01 | Phase 3 | Pending |
-| AI-02 | Phase 3 | Pending |
-| AI-03 | Phase 3 | Pending |
-| AI-04 | Phase 3 | Pending |
-| AI-05 | Phase 3 | Pending |
-| AI-06 | Phase 3 | Pending |
-| PERS-01 | Phase 3 | Pending |
-| PERS-02 | Phase 3 | Pending |
+| AI-01 | Phase 3 | Complete |
+| AI-02 | Phase 3 | Complete |
+| AI-03 | Phase 3 | Complete |
+| AI-04 | Phase 3 | Complete |
+| AI-05 | Phase 3 | Complete |
+| AI-06 | Phase 3 | Complete |
+| PERS-01 | Phase 3 | Complete |
+| PERS-02 | Phase 3 | Complete |
 | REV-01 | Phase 4 | Pending |
 | REV-02 | Phase 4 | Pending |
 | REV-03 | Phase 4 | Pending |
