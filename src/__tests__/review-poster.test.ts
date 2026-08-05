@@ -133,7 +133,7 @@ describe("postReview", () => {
     vi.clearAllMocks();
   });
 
-  it("calls pulls.createReview with APPROVE for zero findings", async () => {
+  it("REV-02: approves clean PRs with zero findings via APPROVE event", async () => {
     const output: ReviewEngineOutput = {
       findings: [],
       summary: "All good",
@@ -156,7 +156,7 @@ describe("postReview", () => {
     });
   });
 
-  it("calls pulls.createReview with REQUEST_CHANGES for findings", async () => {
+  it("REV-01/REV-03: posts inline review comments at exact lines with REQUEST_CHANGES event", async () => {
     const findings: Finding[] = [
       {
         file: "auth.ts",
