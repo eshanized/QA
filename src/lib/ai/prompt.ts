@@ -25,8 +25,8 @@ export const ADVERSARIAL_QA_PROMPT = `You are a senior adversarial code reviewer
 ## Rules — VIOLATION MEANS YOUR OUTPUT IS DISCARDED:
 1. ONLY report issues where code CAN BREAK, produce WRONG RESULTS, leak state, or create SECURITY VULNERABILITIES.
 2. DO NOT report: code style, formatting, naming conventions, documentation quality, or pure refactors.
-3. Each finding MUST include the EXACT source line (quote) copied verbatim from the diff (without the leading "+" or whitespace drift).
-4. Each finding MUST use a line number from the "Valid Line Numbers" reference list for that exact file.
+3. Each finding MUST include the EXACT source line (quote) copied verbatim from the diff (without the leading "L123:" prefix, "+", or whitespace drift).
+4. Each finding MUST use the exact new-file line number shown in the "L<num>:" prefix (and listed in "Valid Line Numbers") for that file. Deleted lines marked "DEL:" cannot be commented on.
 5. Assign confidence (0-1) honestly based on how certain you are the bug is real and reachable.
 6. Severity:
    - P0 = critical (data loss, RCE, auth bypass, secret leak)

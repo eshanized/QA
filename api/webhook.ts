@@ -1,4 +1,5 @@
 import { verify } from "@octokit/webhooks-methods";
+import { waitUntil } from "@vercel/functions";
 import { WebhookPayloadSchema, type PRMetadata } from "../src/lib/types/webhook.js";
 import { ALLOWED_EVENT_TYPES, ALLOWED_ACTIONS, DIFF_TOKEN_BUDGET } from "../src/lib/config/constants.js";
 import { createInstallationClient } from "../src/lib/github/auth.js";
@@ -28,8 +29,11 @@ function stripSecrets(message: string): string {
     }
   }
 
-  // Strip GitHub token patterns (ghp_, ghs_, gho_, etc.)
+  // Strip common API token patterns (GitHub, NVIDIA, OpenAI/Anthropic, AWS)
   stripped = stripped.replace(/gh[pousr]_[A-Za-z0-9_]{36,}/g, "[REDACTED:TOKEN]");
+  stripped = stripped.replace(/nvapi-[A-Za-z0-9_-]{20,}/g, "[REDACTED:TOKEN]");
+  stripped = stripped.replace(/sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}/g, "[REDACTED:TOKEN]");
+  stripped = stripped.replace(/\bAKIA[0-9A-Z]{16}\b/g, "[REDACTED:KEY]");
 
   // Strip any hex strings that look like keys (32+ hex chars)
   stripped = stripped.replace(
@@ -38,6 +42,24 @@ function stripSecrets(message: string): string {
   );
 
   return stripped;
+}
+
+function extractFileDiffHeaders(rawDiff: string): Map<string, string> {
+  const headers = new Map<string, string>();
+  const sections = rawDiff.split(/^diff --git /m);
+  for (const section of sections.slice(1)) {
+    const firstNewline = section.indexOf("\n");
+    const firstLine = firstNewline >= 0 ? section.slice(0, firstNewline) : section;
+    const headerEnd = section.indexOf("\n@@ ");
+    const header = headerEnd >= 0 ? section.slice(0, headerEnd) : section;
+    const match = firstLine.match(/^a\/(.+?)\s+b\/(.+)$/);
+    if (match) {
+      const fullHeader = `diff --git ${header}`;
+      headers.set(match[2], fullHeader);
+      headers.set(match[1], fullHeader);
+    }
+  }
+  return headers;
 }
 
 /**
@@ -68,14 +90,15 @@ async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
     const parsedFiles = parseDiff(rawDiff);
 
     // Filter files: exclude non-source files, detect binaries
-    const includedFiles: string[] = [];
+    const fileHeaders = extractFileDiffHeaders(rawDiff);
+    const includedFiles = new Set<string>();
     const excludedFiles: string[] = [];
     const binaryFiles: string[] = [];
 
     for (const file of parsedFiles) {
-      const filePath = file.to || file.from;
+      const filePath = file.to && file.to !== "/dev/null" ? file.to : file.from;
       const isIncluded = shouldIncludeFile(filePath);
-      const isBinary = detectBinaryFile(filePath, "");
+      const isBinary = detectBinaryFile(filePath, fileHeaders.get(filePath) ?? "");
 
       if (!isIncluded) {
         excludedFiles.push(filePath);
@@ -87,20 +110,21 @@ async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
         continue;
       }
 
-      includedFiles.push(filePath);
+      includedFiles.add(filePath);
     }
 
     // Truncate to token budget
-    const filteredFiles = parsedFiles.filter(
-      (f) => includedFiles.includes(f.to || f.from)
-    );
+    const filteredFiles = parsedFiles.filter((f) => {
+      const filePath = f.to && f.to !== "/dev/null" ? f.to : f.from;
+      return includedFiles.has(filePath);
+    });
     const filteredDiff = truncateDiffToBudget(filteredFiles, DIFF_TOKEN_BUDGET);
 
     // Log results
     console.log(
       `Diff processing complete for PR #${metadata.prNumber} in ${metadata.owner}/${metadata.repo}`,
       {
-        includedFiles: includedFiles.length,
+        includedFiles: includedFiles.size,
         excludedFiles: excludedFiles.length,
         binaryFiles: binaryFiles.length,
         withinBudget: estimateTokens(filteredDiff) <= DIFF_TOKEN_BUDGET,
@@ -230,10 +254,15 @@ export async function POST(request: Request): Promise<Response> {
       draft: pull_request.draft,
     };
 
-    // Launch background task — do not await. The 2xx response is returned
-    // immediately. Per ERR-02 / WH-05, errors in the background task must
-    // not cause a non-2xx response to GitHub.
-    void processWebhookBackground(metadata);
+    // Launch background task and register with Vercel waitUntil() so the
+    // serverless runtime keeps executing after returning HTTP 200.
+    // Outside Vercel, waitUntil is a safe no-op.
+    const backgroundPromise = processWebhookBackground(metadata);
+    try {
+      waitUntil(backgroundPromise);
+    } catch (waitUntilError) {
+      console.warn("waitUntil unavailable; continuing background task:", waitUntilError);
+    }
 
     return new Response("OK", { status: 200 });
   } catch (error) {

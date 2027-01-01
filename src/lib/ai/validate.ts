@@ -12,7 +12,17 @@ export function extractValidLines(parsedFiles: ParsedFile[]): ValidLinesMap {
   const map: ValidLinesMap = {};
 
   for (const file of parsedFiles) {
-    const filePath = file.to || file.from;
+    // Deleted files have no RIGHT-side lines in the head commit;
+    // GitHub's createReview API rejects inline comments on "/dev/null".
+    if (file.isDeletedFile || file.to === "/dev/null") {
+      continue;
+    }
+
+    const filePath = file.to && file.to !== "/dev/null" ? file.to : file.from;
+    if (!filePath || filePath === "/dev/null") {
+      continue;
+    }
+
     const lines: number[] = [];
 
     for (const chunk of file.chunks) {

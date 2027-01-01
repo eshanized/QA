@@ -27,6 +27,9 @@ function resolveReviewEvent(verdict: "APPROVE" | "REQUEST_CHANGES"): ReviewEvent
   return "COMMENT";
 }
 
+const DEDUP_PAGE_SIZE = 100;
+const MAX_DEDUP_PAGES = 5;
+
 async function fetchExistingReviewFingerprints(
   octokit: Octokit,
   owner: string,
@@ -39,17 +42,24 @@ async function fetchExistingReviewFingerprints(
     return existing;
   }
   try {
-    const { data } = await listFn({
-      owner,
-      repo,
-      pull_number: prNumber,
-      per_page: 100,
-    });
-    for (const comment of data ?? []) {
-      const body = typeof comment.body === "string" ? comment.body : "";
-      const match = body.match(/<!--\s*m31a-(?:sentinel|qa):([^>]+?)\s*-->/);
-      if (match?.[1]) {
-        existing.add(`m31a-sentinel:${match[1]}`);
+    for (let page = 1; page <= MAX_DEDUP_PAGES; page++) {
+      const { data } = await listFn({
+        owner,
+        repo,
+        pull_number: prNumber,
+        per_page: DEDUP_PAGE_SIZE,
+        page,
+      });
+      const comments = data ?? [];
+      for (const comment of comments) {
+        const body = typeof comment.body === "string" ? comment.body : "";
+        const match = body.match(/<!--\s*m31a-(?:sentinel|qa):([^>]+?)\s*-->/);
+        if (match?.[1]) {
+          existing.add(`m31a-sentinel:${match[1]}`);
+        }
+      }
+      if (comments.length < DEDUP_PAGE_SIZE) {
+        break;
       }
     }
   } catch (error) {

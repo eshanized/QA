@@ -237,6 +237,56 @@ describe("postReview", () => {
     expect(mockCreateReview).not.toHaveBeenCalled();
   });
 
+  it("paginates listReviewComments past page 1 when deduplicating", async () => {
+    const finding: Finding = {
+      file: "auth.ts",
+      line: 15,
+      severity: "P1",
+      comment: "Token not refreshed",
+      quote: "await token.refresh()",
+      confidence: 0.9,
+    };
+    const existingBody = formatCommentBody(finding);
+    const listReviewComments = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: Array.from({ length: 100 }, (_, i) => ({
+          body: `unrelated comment ${i}`,
+        })),
+      })
+      .mockResolvedValueOnce({
+        data: [{ body: existingBody }],
+      });
+
+    const dedupOctokit = {
+      rest: {
+        pulls: {
+          listReviewComments,
+          createReview: mockCreateReview,
+        },
+        issues: { createComment: mockCreateComment },
+      },
+    };
+
+    await postReview(dedupOctokit as any, "owner", "repo", 1, "def456", {
+      findings: [finding],
+      summary: "Found 1",
+      verdict: "REQUEST_CHANGES",
+      truncated: false,
+    });
+
+    expect(listReviewComments).toHaveBeenCalledTimes(2);
+    expect(listReviewComments).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ page: 1, per_page: 100 })
+    );
+    expect(listReviewComments).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ page: 2, per_page: 100 })
+    );
+    expect(mockCreateReview).not.toHaveBeenCalled();
+  });
+
   it("filters out P3 findings before building comments", async () => {
     const findings: Finding[] = [
       {

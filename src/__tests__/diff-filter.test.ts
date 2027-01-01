@@ -72,6 +72,31 @@ describe('shouldIncludeFile', () => {
     expect(shouldIncludeFile('styles/app.scss')).toBe(true);
     expect(shouldIncludeFile('index.html')).toBe(true);
   });
+
+  it('includes expanded source and config extensions', () => {
+    expect(shouldIncludeFile('src/main.c')).toBe(true);
+    expect(shouldIncludeFile('src/engine.cpp')).toBe(true);
+    expect(shouldIncludeFile('include/engine.h')).toBe(true);
+    expect(shouldIncludeFile('src/App.cs')).toBe(true);
+    expect(shouldIncludeFile('src/Main.kt')).toBe(true);
+    expect(shouldIncludeFile('ios/App.swift')).toBe(true);
+    expect(shouldIncludeFile('web/index.php')).toBe(true);
+    expect(shouldIncludeFile('scripts/deploy.sh')).toBe(true);
+    expect(shouldIncludeFile('.github/workflows/ci.yml')).toBe(true);
+    expect(shouldIncludeFile('docker-compose.yaml')).toBe(true);
+    expect(shouldIncludeFile('Cargo.toml')).toBe(true);
+    expect(shouldIncludeFile('src/esm.mts')).toBe(true);
+    expect(shouldIncludeFile('src/cjs.cts')).toBe(true);
+  });
+
+  it('includes allowlisted config JSON files while still excluding lockfiles and node_modules', () => {
+    expect(shouldIncludeFile('package.json')).toBe(true);
+    expect(shouldIncludeFile('apps/web/tsconfig.json')).toBe(true);
+    expect(shouldIncludeFile('vercel.json')).toBe(true);
+    expect(shouldIncludeFile('package-lock.json')).toBe(false);
+    expect(shouldIncludeFile('node_modules/pkg/package.json')).toBe(false);
+    expect(shouldIncludeFile('data/random.json')).toBe(false);
+  });
 });
 
 describe('detectBinaryFile', () => {
@@ -85,7 +110,12 @@ describe('detectBinaryFile', () => {
 
   it('detects binary files by diff header', () => {
     expect(detectBinaryFile('src/index.ts', 'Binary files /dev/null and b/foo.png')).toBe(true);
+    expect(detectBinaryFile('src/index.ts', 'GIT binary patch\nliteral 123')).toBe(true);
     expect(detectBinaryFile('src/index.ts', 'Bin 0 -> 1234 bytes')).toBe(true);
+  });
+
+  it('does not treat no-newline marker as binary', () => {
+    expect(detectBinaryFile('src/index.ts', '\\ No newline at end of file')).toBe(false);
   });
 
   it('does not detect source files as binary', () => {
