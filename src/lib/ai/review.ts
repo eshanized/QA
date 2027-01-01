@@ -1,5 +1,5 @@
 import { createInstallationClient } from "../github/auth.js";
-import type { ParsedFile } from "../diff/types.js";
+import { MAX_SOURCE_FILES_TO_FETCH } from "../config/constants.js";
 import { extractValidLines, validateFinding } from "./validate.js";
 import { callGeminiFind } from "./client.js";
 import { buildFindPrompt, verifyFindings } from "./prompt.js";
@@ -22,7 +22,7 @@ export async function fetchSourceCodeForFiles(
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
 
-  for (const file of files) {
+  for (const file of files.slice(0, MAX_SOURCE_FILES_TO_FETCH)) {
     try {
       const { data } = await octokit.rest.repos.getContent({
         owner,
@@ -35,9 +35,13 @@ export async function fetchSourceCodeForFiles(
         const content = Buffer.from(data.content, "base64").toString("utf-8");
         map.set(file, content);
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       // Graceful degradation per ERR-04: handle 404 (not found) and 403 (rate limit)
-      const status = error?.status || error?.response?.status;
+      const errObj = error as {
+        status?: number;
+        response?: { status?: number };
+      };
+      const status = errObj?.status || errObj?.response?.status;
       if (status === 404) {
         console.warn(`Source not found for ${file} (404) — verification skipped`);
       } else if (status === 403) {
@@ -57,15 +61,23 @@ export async function fetchSourceCodeForFiles(
  *
  * Two-pass approach (D-02):
  * 1. Pass 1: Find issues using adversarial QA prompt
- * 2. Pass 2: Verify each finding against source code with exact quote matching
+ * 2. Pass 2: Verify each finding against full numbered source code
  *
  * Local validation (D-06, D-07, D-08) runs as a safety net after verification.
  */
 export async function runAIReview(
   input: ReviewEngineInput
 ): Promise<ReviewEngineOutput> {
-  const { installationId, owner, repo, prNumber, headSha, filteredDiff, parsedFiles } =
-    input;
+  const {
+    installationId,
+    owner,
+    repo,
+    headSha,
+    filteredDiff,
+    parsedFiles,
+    prTitle,
+    prBody,
+  } = input;
 
   // Handle empty diff — no changes to review
   if (!filteredDiff || filteredDiff.trim().length === 0) {
@@ -74,14 +86,19 @@ export async function runAIReview(
       summary: "No changes to review",
       verdict: "APPROVE",
       truncated: false,
+      filesReviewed: 0,
     };
   }
 
   // D-05: Extract valid line numbers from parsed diff
   const validLinesMap = extractValidLines(parsedFiles);
+  const filesReviewed = Object.keys(validLinesMap).length;
 
   // Pass 1: Find issues
-  const findPrompt = buildFindPrompt(filteredDiff, validLinesMap);
+  const findPrompt =
+    prTitle !== undefined
+      ? buildFindPrompt(filteredDiff, validLinesMap, { prTitle, prBody })
+      : buildFindPrompt(filteredDiff, validLinesMap);
   const initialResponse = await callGeminiFind(
     findPrompt,
     filteredDiff,
@@ -94,6 +111,7 @@ export async function runAIReview(
       summary: initialResponse.summary || "No issues found",
       verdict: "APPROVE",
       truncated: false,
+      filesReviewed,
     };
   }
 
@@ -117,7 +135,6 @@ export async function runAIReview(
   );
 
   // D-06, D-07, D-08: Local validation as safety net
-  // When source code is empty (fetch failed), keep findings that match the diff quote
   const finalFindings: Finding[] = [];
   for (const f of verifiedFindings) {
     const sourceCode = sourceCodeMap.get(f.file) || "";
@@ -130,8 +147,7 @@ export async function runAIReview(
   }
 
   // Determine verdict
-  const verdict =
-    finalFindings.length > 0 ? "REQUEST_CHANGES" : "APPROVE";
+  const verdict = finalFindings.length > 0 ? "REQUEST_CHANGES" : "APPROVE";
   const summary =
     finalFindings.length > 0
       ? `Found ${finalFindings.length} issue(s): ${finalFindings
@@ -144,5 +160,6 @@ export async function runAIReview(
     summary,
     verdict,
     truncated: false,
+    filesReviewed,
   };
 }

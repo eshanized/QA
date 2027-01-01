@@ -36,7 +36,7 @@ export const FindingSchema = z.object({
 export type Finding = z.infer<typeof FindingSchema>;
 
 /**
- * Full review response schema from Gemini (D-01, D-04).
+ * Full review response schema from the LLM (D-01, D-04).
  */
 export const ReviewResponseSchema = z.object({
   findings: z.array(FindingSchema),
@@ -58,6 +58,8 @@ export interface ReviewEngineInput {
   headSha: string;
   filteredDiff: string;
   parsedFiles: ParsedFile[];
+  prTitle?: string;
+  prBody?: string | null;
 }
 
 /**
@@ -68,10 +70,11 @@ export interface ReviewEngineOutput {
   summary: string;
   verdict: "APPROVE" | "REQUEST_CHANGES";
   truncated: boolean;
+  filesReviewed?: number;
 }
 
 /**
- * Map of file path → valid line numbers in the new version (D-05, D-06).
+ * Map of file path -> valid line numbers in the new version (D-05, D-06).
  * Line numbers are extracted from diff hunk boundaries.
  */
 export type ValidLinesMap = Record<string, number[]>;

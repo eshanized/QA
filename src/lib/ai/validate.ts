@@ -64,11 +64,14 @@ export function validateFinding(
     }
   }
 
-  // D-08: Confidence threshold
-  if (finding.confidence < 0.8) {
+  // D-08: Confidence threshold (configurable via QA_BOT_MIN_CONFIDENCE)
+  const rawMin = Number(process.env.QA_BOT_MIN_CONFIDENCE);
+  const minConfidence =
+    Number.isFinite(rawMin) && rawMin >= 0 && rawMin <= 1 ? rawMin : 0.8;
+  if (finding.confidence < minConfidence) {
     return {
       valid: false,
-      reason: `Confidence ${finding.confidence} below threshold 0.8`,
+      reason: `Confidence ${finding.confidence} below threshold ${minConfidence}`,
     };
   }
 

@@ -11,17 +11,34 @@ export const SEVERITY_EMOJI: Record<string, string> = {
 };
 
 /**
- * Builds the body of an inline review comment per D-04/D-06.
- *
- * Format:
- * - Bold emoji+severity badge
+ * Deterministic marker embedded in each inline review comment so subsequent
+ * `synchronize` runs can deduplicate findings cleanly.
+ */
+export function buildFindingFingerprint(finding: Finding): string {
+  const normalizedComment = finding.comment
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .slice(0, 120);
+  return `m31a-qa:${finding.file}:${finding.line}:${finding.severity}:${normalizedComment}`;
+}
+
+/**
+ * Builds the Cubic-style inline review comment body:
+ * - Machine-readable confidence & fingerprint metadata
+ * - Bold emoji+severity badge + explanation
  * - Quoted source line
- * - Explanation text
- * - Optional suggestion in fenced code block
+ * - Optional GitHub suggestion block
+ * - Collapsible "Prompt for AI agents" block
  */
 export function formatCommentBody(finding: Finding): string {
   const emoji = SEVERITY_EMOJI[finding.severity];
-  let body = `**${emoji} ${finding.severity}**\n\n`;
+  const confidenceScore = Math.round(finding.confidence * 10);
+  const fingerprint = buildFindingFingerprint(finding);
+
+  let body = `<!-- ${fingerprint} -->\n`;
+  body += `<!-- metadata:${JSON.stringify({ confidence: confidenceScore })} -->\n`;
+  body += `**${emoji} ${finding.severity}**\n\n`;
   body += `> ${finding.quote}\n\n`;
   body += finding.comment;
 
@@ -29,25 +46,39 @@ export function formatCommentBody(finding: Finding): string {
     body += `\n\n\`\`\`suggestion\n${finding.suggestion}\n\`\`\``;
   }
 
+  body += `\n\n<details>\n<summary>Prompt for AI agents</summary>\n\n\`\`\`text\n`;
+  body += `Check if this issue is valid — if so, understand the root cause and fix it. When an issue isn't valid or won't be fixed in this PR, reply in its thread with the reason and then resolve the thread. At ${finding.file}, line ${finding.line}:\n\n`;
+  body += `<comment>${finding.comment}</comment>\n\n`;
+  body += `<line_content>\n${finding.quote}\n</line_content>\n`;
+  body += `\`\`\`\n\n</details>`;
+
   return body;
 }
 
 /**
- * Builds the review summary body per D-02/D-03.
- *
- * For zero findings: "✅ APPROVE — No high-confidence issues found"
- * For findings: "REQUEST CHANGES — N issue(s) found:\n..."
+ * Builds the Cubic-style review summary body.
  */
 export function buildSummaryBody(
   verdict: "APPROVE" | "REQUEST_CHANGES",
-  findings: Finding[]
+  findings: Finding[],
+  options?: { filesReviewed?: number; reviewEvent?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES" }
 ): string {
+  const scopeSuffix =
+    options?.filesReviewed !== undefined
+      ? ` across ${options.filesReviewed} file${options.filesReviewed === 1 ? "" : "s"}`
+      : "";
+
   if (findings.length === 0) {
-    return "✅ **APPROVE** — No high-confidence issues found";
+    return `✅ **APPROVE** — No high-confidence issues found${scopeSuffix}`;
   }
 
+  const effectiveEvent = options?.reviewEvent ?? verdict;
   const header =
-    verdict === "APPROVE" ? "✅ **APPROVE**" : "🔴 **REQUEST CHANGES**";
+    effectiveEvent === "APPROVE"
+      ? "✅ **APPROVE**"
+      : effectiveEvent === "COMMENT"
+        ? `**${findings.length} issue${findings.length === 1 ? "" : "s"} found**${scopeSuffix}`
+        : `🔴 **REQUEST CHANGES** — ${findings.length} issue(s) found${scopeSuffix}:`;
 
   const list = findings
     .map(
@@ -56,5 +87,21 @@ export function buildSummaryBody(
     )
     .join("\n");
 
-  return `${header} — ${findings.length} issue(s) found:\n${list}`;
+  const agentPrompt = [
+    "<details>",
+    "<summary>Prompt for AI agents (unresolved issues)</summary>",
+    "",
+    "```text",
+    "Check if these issues are valid — if so, understand the root cause of each and fix them. When an issue isn't valid or won't be fixed in this PR, reply in its thread with the reason and then resolve the thread.",
+    "",
+    ...findings.map(
+      (f, idx) =>
+        `${idx + 1}. [${f.severity}] ${f.file}:${f.line} — ${f.comment}`
+    ),
+    "```",
+    "",
+    "</details>",
+  ].join("\n");
+
+  return `${header}\n${list}\n\n${agentPrompt}`;
 }

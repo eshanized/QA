@@ -6,6 +6,8 @@ export const PullRequestPayloadSchema = z.object({
     sha: z.string(),
   }),
   title: z.string(),
+  body: z.string().nullable().optional(),
+  draft: z.boolean().optional(),
   html_url: z.string(),
 });
 
@@ -38,4 +40,7 @@ export interface PRMetadata {
   repo: string;
   headSha: string;
   installationId: number;
+  title?: string;
+  body?: string | null;
+  draft?: boolean;
 }

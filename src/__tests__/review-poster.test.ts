@@ -131,9 +131,10 @@ describe("buildSummaryBody", () => {
 describe("postReview", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    delete process.env.QA_BOT_REVIEW_EVENT;
   });
 
-  it("REV-02: approves clean PRs with zero findings via APPROVE event", async () => {
+  it("REV-02: posts non-blocking COMMENT review for clean PRs by default and APPROVE when QA_BOT_REVIEW_EVENT=AUTO", async () => {
     const output: ReviewEngineOutput = {
       findings: [],
       summary: "All good",
@@ -150,13 +151,19 @@ describe("postReview", () => {
       repo: "repo",
       pull_number: 1,
       commit_id: "abc123",
-      event: "APPROVE",
+      event: "COMMENT",
       body: "✅ **APPROVE** — No high-confidence issues found",
       comments: [],
     });
+
+    process.env.QA_BOT_REVIEW_EVENT = "AUTO";
+    await postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output);
+    expect(mockCreateReview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: "APPROVE" })
+    );
   });
 
-  it("REV-01/REV-03: posts inline review comments at exact lines with REQUEST_CHANGES event", async () => {
+  it("REV-01/REV-03: posts Cubic-style inline review comments with COMMENT event by default", async () => {
     const findings: Finding[] = [
       {
         file: "auth.ts",
@@ -173,6 +180,7 @@ describe("postReview", () => {
       summary: "Found issues",
       verdict: "REQUEST_CHANGES",
       truncated: false,
+      filesReviewed: 3,
     };
 
     mockCreateReview.mockResolvedValue({ status: 200 });
@@ -184,17 +192,49 @@ describe("postReview", () => {
       repo: "repo",
       pull_number: 1,
       commit_id: "abc123",
-      event: "REQUEST_CHANGES",
-      body: expect.stringContaining("REQUEST CHANGES"),
+      event: "COMMENT",
+      body: expect.stringContaining("**1 issue found** across 3 files"),
       comments: [
         {
           path: "auth.ts",
           line: 15,
           side: "RIGHT",
-          body: expect.stringContaining("🔴 P0"),
+          body: expect.stringContaining("Prompt for AI agents"),
         },
       ],
     });
+  });
+
+  it("deduplicates already-posted findings using embedded fingerprints", async () => {
+    const finding: Finding = {
+      file: "auth.ts",
+      line: 15,
+      severity: "P1",
+      comment: "Token not refreshed",
+      quote: "await token.refresh()",
+      confidence: 0.9,
+    };
+    const existingBody = formatCommentBody(finding);
+    const dedupOctokit = {
+      rest: {
+        pulls: {
+          listReviewComments: vi.fn().mockResolvedValue({
+            data: [{ body: existingBody }],
+          }),
+          createReview: mockCreateReview,
+        },
+        issues: { createComment: mockCreateComment },
+      },
+    };
+
+    await postReview(dedupOctokit as any, "owner", "repo", 1, "def456", {
+      findings: [finding],
+      summary: "Found 1",
+      verdict: "REQUEST_CHANGES",
+      truncated: false,
+    });
+
+    expect(mockCreateReview).not.toHaveBeenCalled();
   });
 
   it("filters out P3 findings before building comments", async () => {
@@ -266,8 +306,8 @@ describe("postReview", () => {
     await postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output);
 
     const call = mockCreateReview.mock.calls[0][0];
-    expect(call.body).toContain("REQUEST CHANGES");
-    expect(call.body).toContain("1 issue(s) found:");
+    expect(call.body).toContain("**1 issue found**");
+    expect(call.body).toContain("Prompt for AI agents (unresolved issues)");
   });
 
   it("uses single pulls.createReview call with all comments bundled", async () => {

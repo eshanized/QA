@@ -108,6 +108,14 @@ async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
       }
     );
 
+    // Skip AI review on draft PRs (acknowledged with 200)
+    if (metadata.draft) {
+      console.log(
+        `Skipping AI review for draft PR #${metadata.prNumber} in ${metadata.owner}/${metadata.repo}`
+      );
+      return;
+    }
+
     // Phase 3: AI Review Engine
     const reviewResult = await runAIReview({
       installationId: metadata.installationId,
@@ -117,6 +125,8 @@ async function processWebhookBackground(metadata: PRMetadata): Promise<void> {
       headSha: metadata.headSha,
       filteredDiff,
       parsedFiles: filteredFiles,
+      prTitle: metadata.title,
+      prBody: metadata.body,
     });
 
     console.log(
@@ -215,6 +225,9 @@ export async function POST(request: Request): Promise<Response> {
       repo: repository.name,
       headSha: pull_request.head.sha,
       installationId: installation.id,
+      title: pull_request.title,
+      body: pull_request.body,
+      draft: pull_request.draft,
     };
 
     // Launch background task — do not await. The 2xx response is returned
