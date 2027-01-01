@@ -20,7 +20,7 @@ export function buildFindingFingerprint(finding: Finding): string {
     .toLowerCase()
     .replace(/\s+/g, " ")
     .slice(0, 120);
-  return `m31a-qa:${finding.file}:${finding.line}:${finding.severity}:${normalizedComment}`;
+  return `m31a-sentinel:${finding.file}:${finding.line}:${finding.severity}:${normalizedComment}`;
 }
 
 /**

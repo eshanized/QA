@@ -462,7 +462,7 @@ describe("postReview 422 fallback", () => {
     expect(commentCall.owner).toBe("owner");
     expect(commentCall.repo).toBe("repo");
     expect(commentCall.issue_number).toBe(1);
-    expect(commentCall.body).toContain("**M31A QA Bot — Consolidated Review**");
+    expect(commentCall.body).toContain("**M31A Sentinel — Consolidated Review**");
     expect(commentCall.body).toContain("🔴 P0");
     expect(commentCall.body).toContain("auth.ts");
     expect(commentCall.body).toContain("Token not refreshed");
@@ -582,7 +582,7 @@ describe("postReview 422 fallback", () => {
     expect(commentBody).toContain("review.ts");
   });
 
-  it("includes M31A QA Bot — Consolidated Review header in summary comment", async () => {
+  it("includes M31A Sentinel — Consolidated Review header in summary comment", async () => {
     const output: ReviewEngineOutput = {
       findings: [
         {
@@ -608,6 +608,6 @@ describe("postReview 422 fallback", () => {
     await postReview(mockOctokit as any, "owner", "repo", 1, "abc123", output);
 
     const commentBody = mockCreateComment.mock.calls[0][0].body;
-    expect(commentBody).toContain("**M31A QA Bot — Consolidated Review**");
+    expect(commentBody).toContain("**M31A Sentinel — Consolidated Review**");
   });
 });

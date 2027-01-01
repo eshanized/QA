@@ -201,7 +201,7 @@ index 123456..abcdef 100644
         owner: "test-owner",
         repo: "test-repo",
         issue_number: 42,
-        body: expect.stringContaining("M31A QA Bot Error"),
+        body: expect.stringContaining("M31A Sentinel Error"),
       })
     );
   });

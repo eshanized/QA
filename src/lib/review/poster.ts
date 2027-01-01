@@ -47,9 +47,9 @@ async function fetchExistingReviewFingerprints(
     });
     for (const comment of data ?? []) {
       const body = typeof comment.body === "string" ? comment.body : "";
-      const match = body.match(/<!--\s*(m31a-qa:[^>]+?)\s*-->/);
+      const match = body.match(/<!--\s*m31a-(?:sentinel|qa):([^>]+?)\s*-->/);
       if (match?.[1]) {
-        existing.add(match[1]);
+        existing.add(`m31a-sentinel:${match[1]}`);
       }
     }
   } catch (error) {
@@ -131,7 +131,7 @@ export async function postReview(
         owner,
         repo,
         issue_number: prNumber,
-        body: `**M31A QA Bot — Consolidated Review**\n\n${summaryTable}`,
+        body: `**M31A Sentinel — Consolidated Review**\n\n${summaryTable}`,
       });
     } else {
       throw error;
