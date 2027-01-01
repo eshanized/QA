@@ -22,11 +22,22 @@ export const EXCLUDED_EXTENSIONS = new Set([
  * Only these file types should be sent to AI for review
  */
 export const SOURCE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
-  '.py', '.rb', '.go', '.rs', '.java',
+  '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs',
+  '.py', '.rb', '.go', '.rs', '.java', '.kt', '.swift', '.php',
+  '.c', '.cpp', '.cc', '.h', '.hpp', '.cs',
+  '.sh', '.yml', '.yaml', '.toml',
   '.sql', '.graphql', '.prisma',
   '.css', '.scss', '.less',
   '.html', '.vue', '.svelte',
+]);
+
+/**
+ * High-signal non-lockfile configuration JSON files worth reviewing
+ */
+export const INCLUDED_CONFIG_FILENAMES = new Set([
+  'package.json',
+  'tsconfig.json',
+  'vercel.json',
 ]);
 
 /**
@@ -75,16 +86,22 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
  */
 export function shouldIncludeFile(filePath: string): boolean {
   const basename = filePath.split('/').pop() || '';
-  const ext = '.' + basename.split('.').pop()?.toLowerCase();
+  const lowerBasename = basename.toLowerCase();
+  const ext = basename.includes('.')
+    ? '.' + basename.split('.').pop()?.toLowerCase()
+    : '';
 
   // Check exact filename matches (lockfiles without extensions)
-  if (EXCLUDED_EXTENSIONS.has(basename)) return false;
+  if (EXCLUDED_EXTENSIONS.has(basename) || EXCLUDED_EXTENSIONS.has(lowerBasename)) return false;
 
   // Check extension-based filtering
-  if (EXCLUDED_EXTENSIONS.has(ext)) return false;
+  if (ext && EXCLUDED_EXTENSIONS.has(ext)) return false;
 
   // Check path-based filtering
   if (EXCLUDED_PATHS.some(p => filePath.includes(p))) return false;
+
+  // Allow specific high-signal config JSON files (lockfiles already excluded above)
+  if (INCLUDED_CONFIG_FILENAMES.has(lowerBasename)) return true;
 
   // Include only recognized source extensions
   return SOURCE_EXTENSIONS.has(ext);
@@ -102,13 +119,16 @@ export function shouldIncludeFile(filePath: string): boolean {
  */
 export function detectBinaryFile(filePath: string, diffHeader: string): boolean {
   // Check extension
-  const ext = '.' + filePath.split('.').pop()?.toLowerCase();
-  if (BINARY_EXTENSIONS.has(ext)) return true;
+  const basename = filePath.split('/').pop() || '';
+  const ext = basename.includes('.')
+    ? '.' + basename.split('.').pop()?.toLowerCase()
+    : '';
+  if (ext && BINARY_EXTENSIONS.has(ext)) return true;
 
   // Check diff header for binary markers
   if (diffHeader.includes('Binary files') ||
-      diffHeader.includes('Bin 0 ->') ||
-      diffHeader.includes('\\ No newline at end of file')) {
+      diffHeader.includes('GIT binary patch') ||
+      diffHeader.includes('Bin 0 ->')) {
     return true;
   }
 

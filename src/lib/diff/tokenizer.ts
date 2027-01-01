@@ -29,15 +29,51 @@ export function estimateTokens(text: string): number {
 }
 
 /**
- * Format a parsed file back to unified diff format for AI consumption
- * 
- * @param file - Parsed file object
- * @returns Unified diff string for this file
+ * Return a canonical repository path for a parsed file, avoiding "/dev/null"
+ * on deleted files.
  */
-export function formatFileForAI(file: ParsedFile): string {
-  const lines: string[] = [];
-  
-  // File header
+function getCanonicalFilePath(file: ParsedFile): string {
+  return file.to && file.to !== '/dev/null' ? file.to : file.from;
+}
+
+/**
+ * Score a file path by bug/security risk so token budgeting and per-file
+ * review prioritize high-risk changes over low-signal edits (tests/styles).
+ */
+export function scoreFileRisk(filePath: string): number {
+  const lower = filePath.toLowerCase();
+
+  // Tests and stylesheets are lower risk than production logic
+  if (
+    /(?:^|\/)(?:__tests__|tests?|fixtures?|mocks?)\//.test(lower) ||
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(lower) ||
+    /\.(?:css|scss|less)$/.test(lower)
+  ) {
+    return 0;
+  }
+
+  let score = 2;
+
+  if (/(?:auth|security|crypto|secret|token|oauth|jwt|rbac|permission|session|webhook|signature)/.test(lower)) {
+    score = Math.max(score, 10);
+  }
+  if (/\.github\/workflows\/|\.ya?ml$|dockerfile$|vercel\.json$/.test(lower)) {
+    score = Math.max(score, 9);
+  }
+  if (/(?:^|\/)(?:api|routes?|middleware|handlers?|server|proxy|providers?|adapters?)\//.test(lower)) {
+    score = Math.max(score, 7);
+  }
+  if (/(?:parser|tokenizer|filter|validate|sanitiz|sql|migration|schema|db)/.test(lower)) {
+    score = Math.max(score, 6);
+  }
+  if (/(?:^|\/)(?:package\.json|tsconfig\.json)$|\.toml$/.test(lower)) {
+    score = Math.max(score, 4);
+  }
+
+  return score;
+}
+
+function appendFileHeader(lines: string[], file: ParsedFile): void {
   if (file.isNewFile) {
     lines.push(`diff --git a/${file.to} b/${file.to}`);
     lines.push('new file mode 100644');
@@ -53,17 +89,70 @@ export function formatFileForAI(file: ParsedFile): string {
     lines.push(`--- a/${file.from}`);
     lines.push(`+++ b/${file.to}`);
   }
-  
-  // Chunks
+}
+
+/**
+ * Format a parsed file back to unified diff format for AI consumption.
+ * Handles both diffparser output (content already prefixed with +/-/space)
+ * and unprefixed change content safely without doubling sigils.
+ *
+ * @param file - Parsed file object
+ * @returns Unified diff string for this file
+ */
+export function formatFileForAI(file: ParsedFile): string {
+  const lines: string[] = [];
+  appendFileHeader(lines, file);
+
   for (const chunk of file.chunks) {
     lines.push(chunk.content);
     for (const change of chunk.changes) {
-      const prefix = change.type === 'add' ? '+' : 
+      const prefix = change.type === 'add' ? '+' :
                      change.type === 'del' ? '-' : ' ';
-      lines.push(`${prefix}${change.content}`);
+      const text = change.content.startsWith(prefix)
+        ? change.content
+        : `${prefix}${change.content}`;
+      lines.push(text);
     }
   }
-  
+
+  return lines.join('\n');
+}
+
+/**
+ * Format a parsed file with explicit new-file line numbers (`L<num>:`) on
+ * every added/context line so the LLM never has to count lines manually.
+ */
+export function formatFileForAIWithLineNumbers(file: ParsedFile): string {
+  const lines: string[] = [];
+  appendFileHeader(lines, file);
+
+  for (const chunk of file.chunks) {
+    lines.push(chunk.content);
+    let fallbackNewLine = chunk.newStart;
+    for (const change of chunk.changes) {
+      if (change.type === 'add') {
+        const lineNum = change.newLine ?? fallbackNewLine;
+        fallbackNewLine = lineNum + 1;
+        const text = change.content.startsWith('+')
+          ? change.content
+          : `+${change.content}`;
+        lines.push(`L${lineNum}: ${text}`);
+      } else if (change.type === 'del') {
+        const text = change.content.startsWith('-')
+          ? change.content
+          : `-${change.content}`;
+        lines.push(`DEL: ${text}`);
+      } else {
+        const lineNum = change.newLine ?? fallbackNewLine;
+        fallbackNewLine = lineNum + 1;
+        const text = change.content.startsWith(' ')
+          ? change.content
+          : ` ${change.content}`;
+        lines.push(`L${lineNum}: ${text}`);
+      }
+    }
+  }
+
   return lines.join('\n');
 }
 
@@ -114,8 +203,13 @@ export function truncateDiffToBudget(
   let tokenCount = 0;
   const includedFiles: string[] = [];
 
-  // Priority: smaller files first (more focused bugs)
-  const sorted = [...files].sort((a, b) => a.additions - b.additions);
+  // Priority: highest-risk files first, breaking ties by smaller additions first
+  const sorted = [...files].sort((a, b) => {
+    const riskDiff =
+      scoreFileRisk(getCanonicalFilePath(b)) -
+      scoreFileRisk(getCanonicalFilePath(a));
+    return riskDiff !== 0 ? riskDiff : a.additions - b.additions;
+  });
 
   for (const file of sorted) {
     const fileDiff = formatFileForAI(file);

@@ -158,6 +158,54 @@ describe("extractValidLines", () => {
     expect(result["new-name.ts"]).toBeDefined();
     expect(result["old-name.ts"]).toBeUndefined();
   });
+
+  it("skips deleted files instead of keying them as /dev/null", () => {
+    const parsedFiles: ParsedFile[] = [
+      {
+        from: "removed.ts",
+        to: "/dev/null",
+        chunks: [
+          {
+            content: "@@ -1,3 +0,0 @@",
+            changes: [],
+            oldStart: 1,
+            oldLines: 3,
+            newStart: 0,
+            newLines: 0,
+          },
+        ],
+        additions: 0,
+        deletions: 3,
+        isBinary: false,
+        isNewFile: false,
+        isDeletedFile: true,
+      },
+      {
+        from: "kept.ts",
+        to: "kept.ts",
+        chunks: [
+          {
+            content: "@@ -1,2 +1,2 @@",
+            changes: [],
+            oldStart: 1,
+            oldLines: 2,
+            newStart: 1,
+            newLines: 2,
+          },
+        ],
+        additions: 1,
+        deletions: 1,
+        isBinary: false,
+        isNewFile: false,
+        isDeletedFile: false,
+      },
+    ];
+
+    const result = extractValidLines(parsedFiles);
+    expect(result["/dev/null"]).toBeUndefined();
+    expect(result["removed.ts"]).toBeUndefined();
+    expect(result["kept.ts"]).toEqual([1, 2]);
+  });
 });
 
 describe("validateFinding", () => {

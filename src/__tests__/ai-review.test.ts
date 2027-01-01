@@ -145,4 +145,89 @@ describe("runAIReview", () => {
     expect(result.verdict).toBe("APPROVE");
     expect(result.summary).toBe("No changes to review");
   });
+
+  it("reviews multiple files in parallel with line-numbered diffs and merges preflight findings", async () => {
+    const fakeToken = "ghp_" + "Z".repeat(38);
+    vi.mocked(extractValidLines).mockReturnValue({
+      "src/auth.ts": [1, 2],
+      "src/utils.ts": [1, 2],
+    });
+    vi.mocked(callGeminiFind).mockResolvedValue({
+      findings: [],
+      summary: "No issues found",
+      verdict: "APPROVE",
+    });
+
+    const result = await runAIReview(
+      makeInput({
+        parsedFiles: [
+          {
+            from: "src/utils.ts",
+            to: "src/utils.ts",
+            chunks: [
+              {
+                content: "@@ -1,1 +1,2 @@",
+                changes: [
+                  {
+                    type: "add",
+                    add: true,
+                    newLine: 1,
+                    position: 1,
+                    content: "+export const ok = true;",
+                  },
+                ],
+                oldStart: 1,
+                oldLines: 1,
+                newStart: 1,
+                newLines: 2,
+              },
+            ],
+            additions: 1,
+            deletions: 0,
+            isBinary: false,
+            isNewFile: false,
+            isDeletedFile: false,
+          },
+          {
+            from: "src/auth.ts",
+            to: "src/auth.ts",
+            chunks: [
+              {
+                content: "@@ -1,1 +1,2 @@",
+                changes: [
+                  {
+                    type: "add",
+                    add: true,
+                    newLine: 2,
+                    position: 1,
+                    content: `+const tok = "${fakeToken}";`,
+                  },
+                ],
+                oldStart: 1,
+                oldLines: 1,
+                newStart: 1,
+                newLines: 2,
+              },
+            ],
+            additions: 1,
+            deletions: 0,
+            isBinary: false,
+            isNewFile: false,
+            isDeletedFile: false,
+          },
+        ],
+      })
+    );
+
+    expect(callGeminiFind).toHaveBeenCalledTimes(2);
+    // First call should receive the higher-risk file (src/auth.ts) with line numbers
+    expect(vi.mocked(callGeminiFind).mock.calls[0][1]).toContain("L2: +const tok =");
+    // Deterministic preflight finding surfaces with secret redacted and bypasses Pass 2
+    expect(verifyFindings).not.toHaveBeenCalled();
+    expect(result.verdict).toBe("REQUEST_CHANGES");
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0].severity).toBe("P0");
+    expect(result.findings[0].quote).toContain("[REDACTED]");
+    expect(result.findings[0].quote).not.toContain(fakeToken);
+  });
 });

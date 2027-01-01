@@ -4,37 +4,69 @@ import { callGeminiVerify } from "./client.js";
 /**
  * Pass 1 — Find Issues.
  *
- * Adversarial QA persona with explicit negative instructions (D-09).
- * Valid line numbers are prefixed in the prompt so the model copies
- * rather than generates them (D-05, Pitfall 2).
- * Quote requirement catches hallucinations (D-07).
+ * Cubic-style high-signal adversarial code-review prompt:
+ * - Targets real bugs only (no style/docs noise)
+ * - Checks subtle control-flow pitfalls (early returns bypassing normalization,
+ *   stale queue/state leaks, validation run after mutation, overly broad matching,
+ *   missing bounds/cancellation checks)
+ * - Requires exact line numbers from Valid Line Numbers + exact quotes from the diff
  */
-export const ADVERSARIAL_QA_PROMPT = `You are an adversarial Senior QA Engineer. Your ONLY job is to find logic bugs, race conditions, edge cases, missing error handling, and security vulnerabilities in the provided code diff.
+export const ADVERSARIAL_QA_PROMPT = `You are a senior adversarial code reviewer. Your ONLY job is to find real bugs, regressions, race conditions, state leaks, edge cases, missing error handling, and security vulnerabilities in the provided pull request diff.
+
+## What to hunt for specifically:
+- Logic bugs and control-flow traps (e.g., early returns bypassing normalization or cleanup, wrong condition polarity, off-by-one errors)
+- Validation or warning checks performed AFTER mutating/persisting state
+- Duplicate/stale entries left in paired queues, caches, or maps after consuming one copy
+- Substring/allowlist checks that either drop valid inputs or silently match unintended variants
+- Missing bounds checks, unhandled AbortSignal/cancellation, listener/timer leaks, or unbounded response buffering
+- Security issues (injection, secret leakage, path traversal, auth bypass, SSRF)
+- Cross-file contract mismatches (helper behavior vs callers/tests)
 
 ## Rules — VIOLATION MEANS YOUR OUTPUT IS DISCARDED:
-1. ONLY report issues where code CAN BREAK, produce WRONG RESULTS, or create SECURITY VULNERABILITIES.
-2. DO NOT report: code style, formatting, naming conventions, documentation quality, or any aesthetic concerns.
-3. DO NOT suggest "best practices" unless they prevent a concrete bug.
-4. Each finding MUST include the EXACT source line (quote) from the diff that demonstrates the issue.
-5. Only use line numbers from the "Valid Line Numbers" reference list provided.
-6. Assign confidence (0-1) based on how certain you are the issue is real and exploitable.
-7. Severity: P0=critical (data loss, RCE, auth bypass), P1=high (logic bug, race condition), P2=medium (edge case, missing error handling), P3=low (potential issue).
+1. ONLY report issues where code CAN BREAK, produce WRONG RESULTS, leak state, or create SECURITY VULNERABILITIES.
+2. DO NOT report: code style, formatting, naming conventions, documentation quality, or pure refactors.
+3. Each finding MUST include the EXACT source line (quote) copied verbatim from the diff (without the leading "L123:" prefix, "+", or whitespace drift).
+4. Each finding MUST use the exact new-file line number shown in the "L<num>:" prefix (and listed in "Valid Line Numbers") for that file. Deleted lines marked "DEL:" cannot be commented on.
+5. Assign confidence (0-1) honestly based on how certain you are the bug is real and reachable.
+6. Severity:
+   - P0 = critical (data loss, RCE, auth bypass, secret leak)
+   - P1 = high (crash, definite wrong result, race condition, security bug)
+   - P2 = medium (real edge case, state leak, bypassed validation, missing error handling)
+   - P3 = low (speculative or minor — will be filtered out)
+7. Keep each comment concise (1-3 sentences): state what breaks, why, and the concrete fix.
 
-## Output Format:
-Return structured JSON matching the schema. Findings without exact quotes from the provided diff will be rejected.`;
+## Required JSON Output Schema:
+{
+  "findings": [
+    {
+      "file": "relative/path/to/file.ts",
+      "line": 42,
+      "severity": "P2",
+      "comment": "Concise explanation of the bug and fix.",
+      "quote": "exact single line from the new file",
+      "confidence": 0.9,
+      "suggestion": "optional single-line replacement code"
+    }
+  ],
+  "summary": "One-line overall assessment",
+  "verdict": "APPROVE" | "REQUEST_CHANGES"
+}
+
+Return ONLY valid JSON matching this schema. If no real bugs exist, return {"findings":[],"summary":"No high-confidence issues found","verdict":"APPROVE"}.`;
 
 /**
  * Pass 2 — Verify Findings.
  *
  * Verifies each finding against original source code with exact quote matching (D-02, D-07).
  */
-export const VERIFICATION_PROMPT = `You are a verification engineer. For each finding below, verify it against the ORIGINAL SOURCE CODE.
+export const VERIFICATION_PROMPT = `You are a strict verification engineer. For each finding below, verify it against the ORIGINAL SOURCE CODE.
 
 ## Rules:
-1. Quote the EXACT line from the source code that demonstrates the issue.
-2. If you CANNOT find the exact quote in the source, respond with "NOT_PRESENT" for that finding.
-3. Do NOT hallucinate — only confirm what exists in the provided source.
-4. Return the same JSON schema with verified findings only.
+1. Confirm the bug is actually reachable and NOT already handled elsewhere in the file.
+2. Quote the EXACT single line from the source code that demonstrates the issue.
+3. Keep the finding's file and line number aligned with the exact line you quoted.
+4. Drop any false positive, speculative nit, or finding whose quote cannot be found verbatim in the source.
+5. Return ONLY valid JSON matching { "findings": [...], "summary": "...", "verdict": "APPROVE" | "REQUEST_CHANGES" }.
 
 ## Original Source Code (per file):
 {sourceCodeMap}
@@ -47,27 +79,36 @@ export const VERIFICATION_PROMPT = `You are a verification engineer. For each fi
  */
 function formatSourceCodeMap(sourceCodeMap: Map<string, string>): string {
   return Array.from(sourceCodeMap.entries())
-    .map(([file, code]) => `### ${file}\n\`\`\`\n${code}\n\`\`\``)
+    .map(([file, code]) => {
+      const numbered = code
+        .split("\n")
+        .map((line, i) => `${i + 1}: ${line}`)
+        .join("\n");
+      return `### ${file}\n\`\`\`\n${numbered}\n\`\`\``;
+    })
     .join("\n\n");
 }
 
 /**
- * Build the find prompt with valid lines map and diff (D-05).
+ * Build the find prompt with valid lines map, optional PR metadata, and diff (D-05).
  */
 export function buildFindPrompt(
   diff: string,
-  validLinesMap: ValidLinesMap
+  validLinesMap: ValidLinesMap,
+  meta?: { prTitle?: string; prBody?: string | null }
 ): string {
   const formattedLines = Object.entries(validLinesMap)
     .map(
       ([file, lines]) =>
-        `${file}: ${lines
-          .sort((a, b) => a - b)
-          .join(", ")}`
+        `${file}: ${[...lines].sort((a, b) => a - b).join(", ")}`
     )
     .join("\n");
 
-  return `${ADVERSARIAL_QA_PROMPT}\n\n## Valid Line Numbers:\n${formattedLines}\n\n## Diff:\n\`\`\`diff\n${diff}\n\`\`\``;
+  const contextSection = meta?.prTitle
+    ? `\n\n## Pull Request Context:\nTitle: ${meta.prTitle}\nDescription: ${meta.prBody?.trim() || "(empty)"}`
+    : "";
+
+  return `${ADVERSARIAL_QA_PROMPT}${contextSection}\n\n## Valid Line Numbers:\n${formattedLines}\n\n## Diff:\n\`\`\`diff\n${diff}\n\`\`\``;
 }
 
 /**
@@ -84,8 +125,8 @@ export function buildVerifyPrompt(
 }
 
 /**
- * Verify findings against source code via Gemini (Pass 2).
- * Returns only findings where the quote matches source exactly (D-07).
+ * Verify findings against source code (Pass 2).
+ * Returns only findings where the quote matches source verbatim (D-07).
  */
 export async function verifyFindings(
   findings: Finding[],

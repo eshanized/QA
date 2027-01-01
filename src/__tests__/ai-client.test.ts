@@ -5,15 +5,7 @@ import {
   GeminiTimeoutError,
   GeminiValidationError,
 } from "../lib/ai/types.js";
-
-// Mock @google/genai
-vi.mock("@google/genai", () => ({
-  GoogleGenAI: vi.fn().mockImplementation(() => ({
-    models: {
-      generateContent: vi.fn(),
-    },
-  })),
-}));
+import { extractJsonText, resolveLlmConfig } from "../lib/ai/client.js";
 
 describe("FindingSchema", () => {
   it("validates a correct finding", () => {
@@ -141,5 +133,37 @@ describe("GeminiValidationError", () => {
     const error = new GeminiValidationError("bad response");
     expect(error.name).toBe("GeminiValidationError");
     expect(error.message).toBe("bad response");
+  });
+});
+
+describe("resolveLlmConfig and extractJsonText", () => {
+  it("prefers QA_BOT_LLM_* OpenAI-compatible config over GEMINI_API_KEY", () => {
+    const cfg = resolveLlmConfig({
+      QA_BOT_LLM_BASE_URL: "https://integrate.api.nvidia.com/v1/",
+      QA_BOT_LLM_API_KEY: "test-key",
+      QA_BOT_LLM_MODEL: "qwen/qwen4-35b-a3b",
+      GEMINI_API_KEY: "gem-key",
+    });
+    expect(cfg).toEqual({
+      provider: "openai-compatible",
+      baseUrl: "https://integrate.api.nvidia.com/v1",
+      apiKey: "test-key",
+      model: "qwen/qwen4-35b-a3b",
+    });
+  });
+
+  it("falls back to Gemini REST API when QA_BOT_LLM_* is incomplete", () => {
+    const cfg = resolveLlmConfig({
+      GEMINI_API_KEY: "gem-key",
+      AI_MODEL: "gemini-2.5-pro",
+    });
+    expect(cfg.provider).toBe("gemini");
+    expect(cfg.model).toBe("gemini-2.5-pro");
+  });
+
+  it("strips markdown fences and prose around JSON responses", () => {
+    expect(
+      extractJsonText('Here is the review:\n```json\n{"findings":[],"summary":"ok","verdict":"APPROVE"}\n```')
+    ).toBe('{"findings":[],"summary":"ok","verdict":"APPROVE"}');
   });
 });

@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { estimateTokens, truncateDiffToBudget, TOKEN_BUDGET, CHARS_PER_TOKEN } from '../lib/diff/tokenizer';
+import {
+  estimateTokens,
+  truncateDiffToBudget,
+  formatFileForAI,
+  formatFileForAIWithLineNumbers,
+  scoreFileRisk,
+  TOKEN_BUDGET,
+  CHARS_PER_TOKEN,
+} from '../lib/diff/tokenizer';
 import { ParsedFile } from '../lib/diff/types';
 
 describe('estimateTokens', () => {
@@ -127,5 +135,65 @@ describe('truncateDiffToBudget', () => {
     
     const result = truncateDiffToBudget([zeroAddFile]);
     expect(result).toContain('src/deleted.ts');
+  });
+
+  it('prioritizes high-risk files before low-risk files regardless of addition count', () => {
+    const authFile = createMockFile('src/auth/verify.ts', 40, 'verify token');
+    const workflowFile = createMockFile('.github/workflows/ci.yml', 30, 'run: echo ok');
+    const testFile = createMockFile('src/__tests__/helper.test.ts', 2, 'expect(1).toBe(1)');
+
+    const result = truncateDiffToBudget([testFile, workflowFile, authFile]);
+
+    expect(result.indexOf('src/auth/verify.ts')).toBeLessThan(result.indexOf('.github/workflows/ci.yml'));
+    expect(result.indexOf('.github/workflows/ci.yml')).toBeLessThan(result.indexOf('src/__tests__/helper.test.ts'));
+  });
+});
+
+describe('scoreFileRisk', () => {
+  it('scores security/workflow/api files higher than tests and styles', () => {
+    expect(scoreFileRisk('src/auth/jwt.ts')).toBeGreaterThan(scoreFileRisk('api/users.ts'));
+    expect(scoreFileRisk('api/webhook.ts')).toBeGreaterThan(scoreFileRisk('api/users.ts'));
+    expect(scoreFileRisk('.github/workflows/deploy.yml')).toBeGreaterThan(scoreFileRisk('src/utils.ts'));
+    expect(scoreFileRisk('src/utils.ts')).toBeGreaterThan(scoreFileRisk('src/__tests__/utils.test.ts'));
+    expect(scoreFileRisk('src/utils.ts')).toBeGreaterThan(scoreFileRisk('src/styles/app.css'));
+  });
+});
+
+describe('line-numbered diff formatting', () => {
+  const prefixedFile: ParsedFile = {
+    from: 'src/app.ts',
+    to: 'src/app.ts',
+    chunks: [{
+      content: '@@ -10,3 +10,3 @@',
+      changes: [
+        { type: 'normal', oldLine: 10, newLine: 10, position: 1, content: ' const a = 1;' },
+        { type: 'del', del: true, oldLine: 11, position: 2, content: '-const b = 2;' },
+        { type: 'add', add: true, newLine: 11, position: 3, content: '+const b = 3;' },
+      ],
+      oldStart: 10,
+      oldLines: 2,
+      newStart: 10,
+      newLines: 2,
+    }],
+    additions: 1,
+    deletions: 1,
+    isBinary: false,
+    isNewFile: false,
+    isDeletedFile: false,
+  };
+
+  it('does not double diff sigils in formatFileForAI', () => {
+    const formatted = formatFileForAI(prefixedFile);
+    expect(formatted).toContain('+const b = 3;');
+    expect(formatted).toContain('-const b = 2;');
+    expect(formatted).not.toContain('++const');
+    expect(formatted).not.toContain('--const');
+  });
+
+  it('prefixes added and context lines with exact new-file line numbers', () => {
+    const formatted = formatFileForAIWithLineNumbers(prefixedFile);
+    expect(formatted).toContain('L10:  const a = 1;');
+    expect(formatted).toContain('DEL: -const b = 2;');
+    expect(formatted).toContain('L11: +const b = 3;');
   });
 });

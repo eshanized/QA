@@ -1,6 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import crypto from "node:crypto";
 
+// Mock @vercel/functions waitUntil before importing the handler
+const mockWaitUntil = vi.fn();
+vi.mock("@vercel/functions", () => ({
+  waitUntil: (promise: Promise<unknown>) => mockWaitUntil(promise),
+}));
+
 // Mock the auth module before importing the handler
 const mockCreateInstallationClient = vi.fn();
 vi.mock("../../src/lib/github/auth.js", () => ({
@@ -186,7 +192,7 @@ describe("Webhook handler", () => {
         owner: "test-owner",
         repo: "test-repo",
         issue_number: 42,
-        body: expect.stringContaining("M31A QA Bot Error"),
+        body: expect.stringContaining("M31A Sentinel Error"),
       })
     );
   });
@@ -261,5 +267,37 @@ describe("Webhook handler", () => {
     await waitForBackground();
 
     expect(response.status).toBe(200);
+  });
+
+  it("registers background webhook task with Vercel waitUntil()", async () => {
+    mockCreateInstallationClient.mockResolvedValue({
+      rest: { issues: { createComment: vi.fn() } },
+    });
+
+    const request = createRequest(validPRPayload);
+    const response = await POST(request);
+
+    expect(response.status).toBe(200);
+    expect(mockWaitUntil).toHaveBeenCalledTimes(1);
+    expect(mockWaitUntil.mock.calls[0][0]).toBeInstanceOf(Promise);
+    await waitForBackground();
+  });
+
+  it("redacts NVIDIA/OpenAI-style tokens from error comments", async () => {
+    const fakeNvidia = "nvapi-" + "X".repeat(28);
+    const mockCreateComment = vi.fn();
+    mockCreateInstallationClient
+      .mockRejectedValueOnce(new Error(`Provider failed: ${fakeNvidia}`))
+      .mockResolvedValueOnce({
+        rest: { issues: { createComment: mockCreateComment } },
+      });
+
+    const request = createRequest(validPRPayload);
+    await POST(request);
+    await waitForBackground();
+
+    const commentBody = mockCreateComment.mock.calls[0][0].body;
+    expect(commentBody).not.toContain(fakeNvidia);
+    expect(commentBody).toContain("[REDACTED:TOKEN]");
   });
 });
